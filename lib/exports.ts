@@ -10,7 +10,7 @@ import { authorNames } from "./utils";
  * The updated file is the uploaded workbook exactly as it was (same sheets, columns, rows, styling and
  * original Paper_Link), with one extra column holding the new article page link.
  */
-export const UPDATED_COLUMNS = ["New_Paper_Link"];
+export const UPDATED_COLUMNS = ["New_Paper_Link", "DOI_Link"];
 
 /** Layout of the first sheet of every updated file and of the consolidated export. */
 export const SUMMARY_COLUMNS = ["Journal Name", "Title", "Author Names", "Abstract", "Paper Link", "DOI Link"];
@@ -86,7 +86,7 @@ async function buildUpdatedRequest(batchId: string, dir: string) {
   for (const r of rows) {
     if (!sheets[r.sheet_name]) continue;
     const v = exportValues(r);
-    sheets[r.sheet_name].rows[String(r.row_number)] = { New_Paper_Link: v.New_Paper_Link } as any;
+    sheets[r.sheet_name].rows[String(r.row_number)] = { New_Paper_Link: v.New_Paper_Link, DOI_Link: v.DOI_Link } as any;
   }
   for (const k of Object.keys(sheets)) if (Object.keys(sheets[k].rows).length === 0) delete sheets[k];
   const src = await writeTemp(dir, b.file_ext, b.file_data);

@@ -291,7 +291,7 @@ await test("Public website", "Homepage shows hero, statistics and consolidated l
   assert(/Publications<\/dt><dd[^>]*>\d+/.test(html), "statistics tiles");
   const list = await (await http("/publications", { noAuth: true })).text();
   for (const t of ["Smart Irrigation Using Soil Moisture Sensors", "Solar Powered EV Charging Station", "Design of a Low Cost Wind Turbine Blade", "Recycled Aggregate Concrete Strength Study", "Deep Learning Waste Detection"]) assert(list.includes(t), `missing ${t}`);
-  assert(html.includes("Independent research publication portal"), "independence notice");
+  assert(html.includes("Research Publication Portal.") && html.includes("not the official website of the journal"), "header label and footer notice");
 });
 await test("Public website", "Cards show badge, authors, abstract heading and both buttons; title opens the article page", async () => {
   const list = await (await http("/publications", { noAuth: true })).text();
@@ -395,7 +395,7 @@ await test("Privacy", "Pending publications are not publicly visible", async () 
 function py(script, ...args) {
   return JSON.parse(execFileSync("python3", ["-c", script, ...args], { encoding: "utf8" }));
 }
-await test("Individual export", "ECE_III_Year_Formatted_Updated.xlsx has the uploaded file's exact format plus a New_Paper_Link column", async () => {
+await test("Individual export", "ECE_III_Year_Formatted_Updated.xlsx has the uploaded file's exact format plus New_Paper_Link and DOI_Link columns", async () => {
   const r = await http(`/api/admin/uploads/${ids[FILES[0]]}/export`);
   assert(r.status === 200, `status ${r.status}`);
   assert(/ECE_III_Year_Formatted_Updated\.xlsx/.test(r.headers.get("content-disposition")), r.headers.get("content-disposition"));
@@ -408,11 +408,11 @@ same=all(o.cell(r,c).value==n.cell(r,c).value for r in range(1,o.max_row+1) for 
 styled=n.cell(3,1).fill.fgColor.rgb==o.cell(3,1).fill.fgColor.rgb
 merged=sorted(map(str,o.merged_cells.ranges))==sorted(map(str,n.merged_cells.ranges))
 print(json.dumps({"same":same,"styled":styled,"merged":merged,"sheets":nw.sheetnames,"extra":n.max_column-o.max_column,
- "hdr":n.cell(3,n.max_column).value,"links":[n.cell(r,n.max_column).value for r in range(4,n.max_row+1)],
- "clickable":n.cell(4,n.max_column).hyperlink is not None,"paperLink":n.cell(4,16).hyperlink.target}))`, path.join(FIX, FILES[0]), f);
+ "hdr":n.cell(3,n.max_column-1).value,"hdr2":n.cell(3,n.max_column).value,"links":[n.cell(r,n.max_column-1).value for r in range(4,n.max_row+1)],
+ "clickable":n.cell(4,n.max_column-1).hyperlink is not None,"paperLink":n.cell(4,16).hyperlink.target}))`, path.join(FIX, FILES[0]), f);
   assert(res.same && res.styled && res.merged, "original cells, styling or merged title rows changed");
   assert(res.sheets.join() === "ECE Projects", `sheets ${res.sheets}`);
-  assert(res.extra === 1 && res.hdr === "New_Paper_Link", `added ${res.extra} column(s): ${res.hdr}`);
+  assert(res.extra === 2 && res.hdr === "New_Paper_Link" && res.hdr2 === "DOI_Link", `added ${res.extra} column(s): ${res.hdr}, ${res.hdr2}`);
   assert(res.paperLink.endsWith("ece-001.pdf"), "original Paper_Link hyperlink preserved");
   assert(res.links.length === 4 && res.links.every((l) => l && l.startsWith("/papers/")), JSON.stringify(res.links));
   return JSON.stringify(res.links);
@@ -422,8 +422,8 @@ await test("Individual export", "CSV comes back as CSV; legacy XLS as XLSX; fail
   const csv = await e.text();
   const lines = csv.replace(/^\uFEFF/, "").trim().split(/\r?\n/);
   assert(/EEE_III_Year_Formatted_Updated\.csv/.test(e.headers.get("content-disposition")), "csv export name");
-  assert(lines[0] === "Research_Title,Author1,Author2,Author3,Author4,Guide_Name,Publication_Link,New_Paper_Link", lines[0]);
-  assert(lines.slice(1).every((l) => /,\/papers\/[a-z0-9-]+$/.test(l)), JSON.stringify(lines));
+  assert(lines[0] === "Research_Title,Author1,Author2,Author3,Author4,Guide_Name,Publication_Link,New_Paper_Link,DOI_Link", lines[0]);
+  assert(lines.slice(1).every((l) => /,\/papers\/[a-z0-9-]+,[^,]*$/.test(l)), JSON.stringify(lines));
   fs.writeFileSync(path.join(OUT, "EEE_III_Year_Formatted_Updated.csv"), csv);
   const m = await http(`/api/admin/uploads/${ids[FILES[3]]}/export`);
   assert(m.status === 200 && /MECH_III_Year_Formatted_Updated\.xlsx/.test(m.headers.get("content-disposition")), "xls -> xlsx export");
@@ -433,7 +433,7 @@ await test("Individual export", "CSV comes back as CSV; legacy XLS as XLSX; fail
   const res = py(`
 import openpyxl,json,sys
 n=openpyxl.load_workbook(sys.argv[1]).active
-print(json.dumps([n.cell(r,n.max_column).value for r in range(1,n.max_row+1)]))`, cf);
+print(json.dumps([n.cell(r,n.max_column-1).value for r in range(1,n.max_row+1)]))`, cf);
   assert(res[0] === "New_Paper_Link" && res[1]?.startsWith("/papers/") && res[2] === null && res[3]?.startsWith("/papers/"), JSON.stringify(res));
 });
 await test("Individual export", "All updated files downloadable as one zip", async () => {
