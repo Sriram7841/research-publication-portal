@@ -1,4 +1,4 @@
-import { publicFacets, publicSearch } from "@/lib/publications";
+import { cachedFacets as publicFacets, cachedSearch as publicSearch } from "@/lib/public-cache";
 import { PublicationCard } from "./publication-card";
 import { SearchPanel } from "./search-panel";
 import { Pagination } from "./pagination";

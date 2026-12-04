@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { allPublicSlugs, publicFacets } from "@/lib/publications";
+import { cachedSlugs as allPublicSlugs, cachedFacets as publicFacets } from "@/lib/public-cache";
 import { config } from "@/lib/config";
 export const dynamic = "force-dynamic";
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {

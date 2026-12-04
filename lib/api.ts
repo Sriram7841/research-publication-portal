@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { currentAdmin, type Session } from "./auth";
 import { q1 } from "./db";
 
@@ -22,6 +23,8 @@ export function withAdmin<P = Record<string, string>>(
       if (!admin) throw new HttpError(401, "Administrator account is not active");
       const params = (ctx?.params ? await ctx.params : {}) as P;
       const res = await handler(req, params, session);
+      // Any successful admin change refreshes the public site's cached data immediately.
+      if (req.method !== "GET" && res.ok) revalidateTag("publications");
       res.headers.set("Cache-Control", "no-store");
       return res;
     } catch (e: any) {

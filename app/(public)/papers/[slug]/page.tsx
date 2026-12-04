@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
-import { ExternalLink, FileText } from "lucide-react";
-import { publicBySlug } from "@/lib/publications";
+import { cachedBySlug as publicBySlug } from "@/lib/public-cache";
 import { absoluteUrl, config } from "@/lib/config";
 import { authorNames } from "@/lib/utils";
 import { apaCitation, bibtex } from "@/lib/citation";
 import { CopyButton } from "@/components/public/copy-button";
+import { PaperLinks, journalLine } from "@/components/public/publication-card";
 
 export const dynamic = "force-dynamic";
 type P = Promise<{ slug: string }>;
@@ -96,43 +96,27 @@ export default async function ArticlePage({ params }: { params: P }) {
         {p.department && <> / <Link href={`/departments/${encodeURIComponent(p.department)}`} className="hover:underline">{p.department}</Link></>}
       </nav>
       <div className="mt-4 grid gap-10 lg:grid-cols-[1fr_300px]">
-        <article>
-          <p className="text-xs font-semibold uppercase tracking-wide text-navy-700">Research Article · {p.article_id}</p>
-          <h1 className="mt-2 text-2xl font-bold leading-tight text-navy-900 md:text-3xl">{p.title}</h1>
-          {authors.length > 0 && <p className="mt-4 text-base text-ink">{authors.join(", ")}</p>}
-          {(p.affiliation || p.department) && (
-            <p className="mt-1 text-sm italic text-muted">{[p.department && `Department of ${p.department}`, p.affiliation].filter(Boolean).join(", ")}</p>
-          )}
-
-          <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-            {doiHref ? (
-              <a href={doiHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center gap-2 rounded-md bg-navy-800 px-5 py-3 text-sm font-semibold uppercase tracking-wide text-white hover:bg-navy-900">
-                <ExternalLink className="size-4" /> View DOI / Zenodo Record
-              </a>
-            ) : (
-              <span className="inline-flex cursor-not-allowed items-center justify-center gap-2 rounded-md border border-line px-5 py-3 text-sm font-semibold uppercase tracking-wide text-muted" aria-disabled="true">
-                DOI not available
-              </span>
+        <article className="min-w-0">
+          <div className="rounded-2xl border border-line bg-white p-5 sm:p-8">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-block rounded-full bg-paper px-3 py-1 text-xs font-semibold text-ink ring-1 ring-line">Research Article</span>
+              <span className="text-xs text-muted">{p.article_id}</span>
+            </div>
+            <h1 className="mt-4 font-sans text-2xl font-bold leading-snug text-ink md:text-3xl">{p.title}</h1>
+            {authors.length > 0 && <p className="mt-3 text-base text-muted">{`Authors: ${authors.join(", ")}`}</p>}
+            {(p.affiliation || p.department) && (
+              <p className="mt-1 text-sm italic text-muted">{[p.department && `Department of ${p.department}`, p.affiliation].filter(Boolean).join(", ")}</p>
             )}
-            {p.original_pdf_url ? (
-              <a href={p.original_pdf_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center gap-2 rounded-md border-2 border-navy-800 px-5 py-3 text-sm font-semibold uppercase tracking-wide text-navy-800 hover:bg-navy-50">
-                <FileText className="size-4" /> View Full Paper (PDF)
-              </a>
-            ) : (
-              <span className="inline-flex cursor-not-allowed items-center justify-center gap-2 rounded-md border border-line px-5 py-3 text-sm font-semibold uppercase tracking-wide text-muted" aria-disabled="true">
-                PDF not available
-              </span>
-            )}
-          </div>
-
-          <section className="mt-10">
-            <h2 className="border-b-2 border-navy-800 pb-2 text-lg font-bold text-navy-900">Abstract</h2>
+            {journalLine(p) && <p className="mt-2 text-sm tracking-wide text-muted">{journalLine(p)}</p>}
+            <hr className="my-6 border-line" />
+            <h2 className="font-sans text-lg font-bold text-ink">Abstract</h2>
             {p.abstract ? (
-              <div className="prose-academic mt-4 text-[15px]">{p.abstract.split(/\n{2,}/).map((para, i) => <p key={i}>{para}</p>)}</div>
+              <div className="prose-academic mt-3 text-[15px] text-ink">{p.abstract.split(/\n{2,}/).map((para, i) => <p key={i}>{para}</p>)}</div>
             ) : (
-              <p className="mt-4 text-sm italic text-muted">An abstract has not been provided for this article. Please refer to the full paper.</p>
+              <p className="mt-3 text-sm italic text-muted">An abstract has not been provided for this article. Please refer to the full paper.</p>
             )}
-          </section>
+            <PaperLinks p={p} />
+          </div>
 
           {p.keywords?.length > 0 && (
             <section className="mt-8">

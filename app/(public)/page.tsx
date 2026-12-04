@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { publicFacets, publicSearch, publicStats } from "@/lib/publications";
+import { cachedFacets as publicFacets, cachedSearch as publicSearch, cachedStats as publicStats } from "@/lib/public-cache";
 import { PublicationCard } from "@/components/public/publication-card";
 import { SearchPanel } from "@/components/public/search-panel";
 

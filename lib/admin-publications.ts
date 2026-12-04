@@ -75,7 +75,10 @@ export const PublicationPatch = z.object({
 });
 
 export async function adminUpdatePublication(id: string, raw: unknown, adminId: number) {
-  const patch = PublicationPatch.parse(raw);
+  const parsed = PublicationPatch.parse(raw);
+  // Only touch fields the caller actually sent: omitted fields must keep their current values.
+  const sent = new Set(raw && typeof raw === "object" ? Object.keys(raw as object) : []);
+  const patch = Object.fromEntries(Object.entries(parsed).filter(([k]) => sent.has(k))) as typeof parsed;
   const sets: string[] = [];
   const params: unknown[] = [id];
   const set = (col: string, v: unknown) => {

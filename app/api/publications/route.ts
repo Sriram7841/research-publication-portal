@@ -1,6 +1,6 @@
 // Public, read-only JSON API. Serves only approved publications and only public fields.
 import { NextResponse } from "next/server";
-import { publicSearch } from "@/lib/publications";
+import { cachedSearch as publicSearch } from "@/lib/public-cache";
 export async function GET(req: Request) {
   const s = new URL(req.url).searchParams;
   const r = await publicSearch({

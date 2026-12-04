@@ -242,6 +242,7 @@ await test("URL permanence", "Editing the title does not change the URL", async 
   await json(`/api/admin/publications/${p.id}`, { method: "PUT", json: { title: "Gesture Controlled Smart Wheelchair (Revised Title)" } });
   const after = (await json(`/api/admin/publications/${p.id}`)).d.publication;
   assert(after.title.includes("Revised") && after.landing_page_path === p.landing_page_path, `${after.landing_page_path} vs ${p.landing_page_path}`);
+  assert(after.department === "ECE" && after.academic_year === "2024-25" && after.original_pdf_url, "fields not included in the edit must be kept");
   const page = await http(p.landing_page_path, { noAuth: true });
   assert(page.status === 200 && (await page.text()).includes("Revised Title"), "page served at old URL with new title");
 });
@@ -292,7 +293,10 @@ await test("Public website", "Homepage shows hero, statistics and consolidated l
   for (const t of ["Smart Irrigation Using Soil Moisture Sensors", "Solar Powered EV Charging Station", "Design of a Low Cost Wind Turbine Blade", "Recycled Aggregate Concrete Strength Study", "Deep Learning Waste Detection"]) assert(list.includes(t), `missing ${t}`);
   assert(html.includes("Independent research publication portal"), "independence notice");
 });
-await test("Public website", "Publication card opens the landing page, not the PDF", async () => {
+await test("Public website", "Cards show badge, authors, abstract heading and both buttons; title opens the article page", async () => {
+  const list = await (await http("/publications", { noAuth: true })).text();
+  assert(list.includes("Research Article") && list.includes("Authors: Asha Verma, Bharat Rao") && list.includes(">Abstract<"), "card parts");
+  assert(list.includes("View Paper PDF") && list.includes("View DOI Record"), "card buttons");
   const html = pages["/"];
   const m = html.match(/<h3[^>]*><a[^>]*href="([^"]+)"/);
   assert(m && m[1].startsWith("/papers/"), `card href ${m?.[1]}`);
@@ -325,8 +329,9 @@ await test("Filters", "Academic year filter and page", async () => {
 await test("Article page", "Shows metadata, separate DOI and PDF buttons, citation, JSON-LD and Scholar meta tags", async () => {
   const html = await (await http("/papers/deep-learning-waste-detection", { noAuth: true })).text();
   pages.article = html;
-  const doiBtn = html.match(/href="([^"]+)"[^>]*>(?:<[^>]+>)*\s*View DOI \/ Zenodo Record/);
-  const pdfBtn = html.match(/href="([^"]+)"[^>]*>(?:<[^>]+>)*\s*View Full Paper \(PDF\)/);
+  const doiBtn = html.match(/href="([^"]+)"[^>]*>\s*View DOI Record/);
+  const pdfBtn = html.match(/href="([^"]+)"[^>]*>\s*View Paper PDF/);
+  assert(html.includes("Research Article") && html.includes("Authors: Kiran Bose, Lata Menon"), "card layout: badge + authors line");
   assert(doiBtn && doiBtn[1] === "https://doi.org/10.99999/test.cse.003", `doi button ${doiBtn?.[1]}`);
   assert(pdfBtn && pdfBtn[1] === "https://papers.example.org/ijaema/2025/cse-003.pdf", `pdf button ${pdfBtn?.[1]}`);
   assert(html.includes('"@type":"ScholarlyArticle"'), "JSON-LD");
@@ -336,7 +341,30 @@ await test("Article page", "Shows metadata, separate DOI and PDF buttons, citati
 });
 await test("Article page", "Article with DOI-only paper link shows 'PDF not available' instead of misusing the DOI", async () => {
   const html = await (await http("/papers/smart-irrigation-soil-moisture-sensors", { noAuth: true })).text();
-  assert(html.includes("PDF not available") && html.includes("View DOI / Zenodo Record"), "buttons");
+  assert(html.includes("PDF not available") && html.includes("View DOI Record"), "buttons");
+});
+await test("Refresh", "Admin edits appear on the public pages immediately (cache cleared on change)", async () => {
+  const before = await (await http("/publications?q=Solar", { noAuth: true })).text();
+  assert(!before.includes("View on Zenodo"), "precondition");
+  const p = (await json(`/api/admin/publications?q=Solar`)).d.rows[0];
+  await json(`/api/admin/publications/${p.id}`, { method: "PUT", json: { doi: "10.5281/zenodo.1234567", doi_url: "https://zenodo.org/records/1234567", abstract: "Test abstract shown on the card." } });
+  const t0 = Date.now();
+  const after = await (await http("/publications?q=Solar", { noAuth: true })).text();
+  const page = await (await http(p.landing_page_path, { noAuth: true })).text();
+  assert(after.includes("View on Zenodo") && after.includes("Test abstract shown on the card."), "listing not refreshed");
+  assert(page.includes("View on Zenodo") && page.includes("10.5281/zenodo.1234567"), "article page not refreshed");
+  return `visible on next request (${Date.now() - t0} ms)`;
+});
+await test("Speed", "Cached public pages respond quickly", async () => {
+  await http("/", { noAuth: true });
+  const times = [];
+  for (const u of ["/", "/publications", "/papers/deep-learning-waste-detection"]) {
+    const t = Date.now();
+    const r = await http(u, { noAuth: true });
+    await r.text();
+    times.push(`${u} ${Date.now() - t} ms`);
+  }
+  return times.join(", ");
 });
 await test("SEO", "sitemap.xml lists article URLs; robots.txt blocks admin", async () => {
   const sm = await (await http("/sitemap.xml", { noAuth: true })).text();
@@ -367,7 +395,7 @@ await test("Privacy", "Pending publications are not publicly visible", async () 
 function py(script, ...args) {
   return JSON.parse(execFileSync("python3", ["-c", script, ...args], { encoding: "utf8" }));
 }
-await test("Individual export", "ECE_III_Year_Formatted_Updated.xlsx keeps original sheet/columns/Paper_Link and adds 5 columns", async () => {
+await test("Individual export", "ECE_III_Year_Formatted_Updated.xlsx has the uploaded file's exact format plus a New_Paper_Link column", async () => {
   const r = await http(`/api/admin/uploads/${ids[FILES[0]]}/export`);
   assert(r.status === 200, `status ${r.status}`);
   assert(/ECE_III_Year_Formatted_Updated\.xlsx/.test(r.headers.get("content-disposition")), r.headers.get("content-disposition"));
@@ -375,32 +403,28 @@ await test("Individual export", "ECE_III_Year_Formatted_Updated.xlsx keeps origi
   fs.writeFileSync(f, Buffer.from(await r.arrayBuffer()));
   const res = py(`
 import openpyxl,json,sys
-o=openpyxl.load_workbook(sys.argv[1]).active; wb=openpyxl.load_workbook(sys.argv[2]); n=wb["ECE Projects"]
-s=wb.worksheets[0]
-summ={"names":wb.sheetnames,"hdr":[c.value for c in s[1]],"rows":[[c.value for c in r] for r in s.iter_rows(min_row=2)]}
+ow=openpyxl.load_workbook(sys.argv[1]); nw=openpyxl.load_workbook(sys.argv[2]); o=ow.active; n=nw.active
 same=all(o.cell(r,c).value==n.cell(r,c).value for r in range(1,o.max_row+1) for c in range(1,o.max_column+1))
-hdr=[n.cell(3,c).value for c in range(1,n.max_column+1)]
-rows=[[n.cell(r,c).value for c in range(o.max_column+1,n.max_column+1)] for r in range(4,n.max_row+1)]
-print(json.dumps({"same":same,"title":n.title,"hdr":hdr[-5:],"rows":rows,"link":n.cell(4,16).hyperlink.target,"summ":summ}))`, path.join(FIX, FILES[0]), f);
-  assert(res.summ.names.join() === "Updated Links,ECE Projects", `sheets ${res.summ.names}`);
-  assert(res.summ.hdr.join() === "Journal Name,Title,Author Names,Abstract,Paper Link,DOI Link", `summary header ${res.summ.hdr}`);
-  assert(res.summ.rows.length === 4 && res.summ.rows.every((r) => r[4] && r[4].startsWith("/papers/")), JSON.stringify(res.summ.rows));
-  assert(res.summ.rows[0][2] === "Asha Verma, Bharat Rao", "author names in order");
-  assert(res.summ.rows[2][5] === "https://doi.org/10.99999/test.ece.003", "DOI link in summary");
-  assert(res.same && res.title === "ECE Projects", "original content changed");
-  assert(res.hdr.join() === "Article_ID,Original_Paper_Link,DOI_Link,New_Paper_Link,Publication_Status", res.hdr.join());
-  assert(res.link.endsWith("ece-001.pdf"), "Paper_Link hyperlink preserved");
-  assert(res.rows.every((r) => /^RP-\d{4}-\d{5}$/.test(r[0]) && r[3]?.startsWith("/papers/") && r[4] === "Published"), JSON.stringify(res.rows));
-  assert(res.rows[2][2] === "https://doi.org/10.99999/test.ece.003", "DOI link column");
-  return JSON.stringify(res.rows[0]);
+styled=n.cell(3,1).fill.fgColor.rgb==o.cell(3,1).fill.fgColor.rgb
+merged=sorted(map(str,o.merged_cells.ranges))==sorted(map(str,n.merged_cells.ranges))
+print(json.dumps({"same":same,"styled":styled,"merged":merged,"sheets":nw.sheetnames,"extra":n.max_column-o.max_column,
+ "hdr":n.cell(3,n.max_column).value,"links":[n.cell(r,n.max_column).value for r in range(4,n.max_row+1)],
+ "clickable":n.cell(4,n.max_column).hyperlink is not None,"paperLink":n.cell(4,16).hyperlink.target}))`, path.join(FIX, FILES[0]), f);
+  assert(res.same && res.styled && res.merged, "original cells, styling or merged title rows changed");
+  assert(res.sheets.join() === "ECE Projects", `sheets ${res.sheets}`);
+  assert(res.extra === 1 && res.hdr === "New_Paper_Link", `added ${res.extra} column(s): ${res.hdr}`);
+  assert(res.paperLink.endsWith("ece-001.pdf"), "original Paper_Link hyperlink preserved");
+  assert(res.links.length === 4 && res.links.every((l) => l && l.startsWith("/papers/")), JSON.stringify(res.links));
+  return JSON.stringify(res.links);
 });
-await test("Individual export", "CSV and legacy XLS sources export; failed CIVIL row explains why", async () => {
+await test("Individual export", "CSV comes back as CSV; legacy XLS as XLSX; failed rows get no link", async () => {
   const e = await http(`/api/admin/uploads/${ids[FILES[2]]}/export`);
-  const ef = path.join(OUT, "EEE_Updated.xlsx");
-  fs.writeFileSync(ef, Buffer.from(await e.arrayBuffer()));
-  assert(/EEE_III_Year_Formatted_Updated\.xlsx/.test(e.headers.get("content-disposition")), "csv source -> xlsx export");
-  const eres = py(`import openpyxl,json,sys; wb=openpyxl.load_workbook(sys.argv[1]); print(json.dumps([wb.sheetnames,[c.value for c in wb["Original Data"][1]]]))`, ef);
-  assert(eres[0].join() === "Updated Links,Original Data" && eres[1].includes("Publication_Link") && eres[1].includes("New_Paper_Link"), JSON.stringify(eres));
+  const csv = await e.text();
+  const lines = csv.replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+  assert(/EEE_III_Year_Formatted_Updated\.csv/.test(e.headers.get("content-disposition")), "csv export name");
+  assert(lines[0] === "Research_Title,Author1,Author2,Author3,Author4,Guide_Name,Publication_Link,New_Paper_Link", lines[0]);
+  assert(lines.slice(1).every((l) => /,\/papers\/[a-z0-9-]+$/.test(l)), JSON.stringify(lines));
+  fs.writeFileSync(path.join(OUT, "EEE_III_Year_Formatted_Updated.csv"), csv);
   const m = await http(`/api/admin/uploads/${ids[FILES[3]]}/export`);
   assert(m.status === 200 && /MECH_III_Year_Formatted_Updated\.xlsx/.test(m.headers.get("content-disposition")), "xls -> xlsx export");
   const c = await http(`/api/admin/uploads/${ids[FILES[4]]}/export`);
@@ -408,16 +432,16 @@ await test("Individual export", "CSV and legacy XLS sources export; failed CIVIL
   fs.writeFileSync(cf, Buffer.from(await c.arrayBuffer()));
   const res = py(`
 import openpyxl,json,sys
-n=openpyxl.load_workbook(sys.argv[1])["Sheet1"]
-print(json.dumps([n.cell(r,n.max_column).value for r in range(2,n.max_row+1)]))`, cf);
-  assert(res[1].startsWith("Not imported: Missing paper title"), JSON.stringify(res));
+n=openpyxl.load_workbook(sys.argv[1]).active
+print(json.dumps([n.cell(r,n.max_column).value for r in range(1,n.max_row+1)]))`, cf);
+  assert(res[0] === "New_Paper_Link" && res[1]?.startsWith("/papers/") && res[2] === null && res[3]?.startsWith("/papers/"), JSON.stringify(res));
 });
 await test("Individual export", "All updated files downloadable as one zip", async () => {
   const r = await http(`/api/admin/export/updated-all`);
   const f = path.join(OUT, "Updated_Excel_Files.zip");
   fs.writeFileSync(f, Buffer.from(await r.arrayBuffer()));
   const names = py(`import zipfile,json,sys; print(json.dumps(zipfile.ZipFile(sys.argv[1]).namelist()))`, f);
-  assert(names.includes("ECE_III_Year_Formatted_Updated.xlsx") && names.includes("EEE_III_Year_Formatted_Updated.xlsx") && names.includes("ECE_III_Year_Formatted_Updated (2).xlsx"), names.join());
+  assert(names.includes("ECE_III_Year_Formatted_Updated.xlsx") && names.includes("EEE_III_Year_Formatted_Updated.csv") && names.includes("ECE_III_Year_Formatted_Updated (2).xlsx"), names.join());
   return names.join(", ");
 });
 await test("Consolidated export", "All_Research_Publications.xlsx and CSV contain every unique publication with sources", async () => {

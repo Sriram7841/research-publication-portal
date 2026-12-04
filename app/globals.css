@@ -16,8 +16,10 @@
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
-html { color: var(--color-ink); background: white; }
-body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
-h1, h2, h3, .font-serif { font-family: var(--font-serif); }
+@layer base {
+  html { color: var(--color-ink); background: white; }
+  body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+  h1, h2, h3 { font-family: var(--font-serif); }
+}
 :focus-visible { outline: 2px solid var(--color-navy-700); outline-offset: 2px; }
 .prose-academic p { line-height: 1.75; margin: 0 0 1rem; text-align: justify; hyphens: auto; }

@@ -6,7 +6,11 @@ import { absoluteUrl } from "./config";
 import { runEngine, withTempDir, writeTemp } from "./excel";
 import { authorNames } from "./utils";
 
-export const UPDATED_COLUMNS = ["Article_ID", "Original_Paper_Link", "DOI_Link", "New_Paper_Link", "Publication_Status"];
+/**
+ * The updated file is the uploaded workbook exactly as it was (same sheets, columns, rows, styling and
+ * original Paper_Link), with one extra column holding the new article page link.
+ */
+export const UPDATED_COLUMNS = ["New_Paper_Link"];
 
 /** Layout of the first sheet of every updated file and of the consolidated export. */
 export const SUMMARY_COLUMNS = ["Journal Name", "Title", "Author Names", "Abstract", "Paper Link", "DOI Link"];
@@ -81,24 +85,16 @@ async function buildUpdatedRequest(batchId: string, dir: string) {
   for (const s of b.workbook_meta.sheets) if (s.headerRow) sheets[s.name] = { headerRow: s.headerRow, rows: {} };
   for (const r of rows) {
     if (!sheets[r.sheet_name]) continue;
-    sheets[r.sheet_name].rows[String(r.row_number)] = exportValues(r) as any;
+    const v = exportValues(r);
+    sheets[r.sheet_name].rows[String(r.row_number)] = { New_Paper_Link: v.New_Paper_Link } as any;
   }
   for (const k of Object.keys(sheets)) if (Object.keys(sheets[k].rows).length === 0) delete sheets[k];
-  // Summary sheet: each publication of this file once, in file order
-  const seen = new Set<string>();
-  const summaryRows: (string | null)[][] = [];
-  for (const r of rows) {
-    if (!r.article_id || seen.has(r.article_id)) continue;
-    seen.add(r.article_id);
-    summaryRows.push(summaryRow(r));
-  }
-  const summary = { sheetName: "Updated Links", columns: SUMMARY_COLUMNS, rows: summaryRows, linkColumns: SUMMARY_LINK_COLUMNS };
   const src = await writeTemp(dir, b.file_ext, b.file_data);
-  const outExt = "xlsx";
+  const outExt = b.file_ext === "csv" ? "csv" : "xlsx"; // same format as uploaded (.xls is saved as .xlsx)
   const base = b.original_file_name.replace(/\.[^.]+$/, "");
   const outName = `${base}_Updated.${outExt}`;
   const out = path.join(dir, `${crypto.randomUUID()}.${outExt}`);
-  return { req: { path: src, ext: b.file_ext, out, sheets, columns: UPDATED_COLUMNS, summary }, outName, outExt };
+  return { req: { path: src, ext: b.file_ext, out, sheets, columns: UPDATED_COLUMNS }, outName, outExt };
 }
 
 export async function exportUpdatedFile(batchId: string) {

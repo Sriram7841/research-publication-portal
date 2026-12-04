@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { publicFacets } from "@/lib/publications";
+import { cachedFacets as publicFacets } from "@/lib/public-cache";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Department-wise Publications", alternates: { canonical: "/departments" } };
 export default async function Page() {

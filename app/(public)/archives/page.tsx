@@ -1,14 +1,11 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { q } from "@/lib/db";
+import { cachedArchive } from "@/lib/public-cache";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Archives", description: "Publications grouped by journal, volume and issue.", alternates: { canonical: "/archives" } };
 
 export default async function Page() {
-  const rows = await q<{ journal: string; volume: string | null; issue: string | null; year: number | null; n: number }>(
-    `SELECT coalesce(journal_name, 'Journal not specified') journal, volume, issue, max(publication_year) AS year, count(*)::int n
-     FROM public_publications GROUP BY 1,2,3 ORDER BY 1, year DESC NULLS LAST, volume DESC NULLS LAST, issue DESC NULLS LAST`
-  );
+  const rows = await cachedArchive();
   const byJournal = new Map<string, typeof rows>();
   for (const r of rows) byJournal.set(r.journal, [...(byJournal.get(r.journal) || []), r]);
   return (
