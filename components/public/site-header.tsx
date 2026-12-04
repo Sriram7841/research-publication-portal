@@ -16,7 +16,7 @@ export function SiteHeader() {
     <header className="border-b border-line bg-white">
       <div className="bg-navy-900 text-[11px] text-navy-100">
         <div className="mx-auto max-w-6xl px-4 py-1.5">
-          Independent research publication portal — not the official website of the journal.
+          Research Publication Portal.
         </div>
       </div>
       <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-4">
