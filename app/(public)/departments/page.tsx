@@ -1,0 +1,22 @@
+import Link from "next/link";
+import type { Metadata } from "next";
+import { publicFacets } from "@/lib/publications";
+export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Department-wise Publications", alternates: { canonical: "/departments" } };
+export default async function Page() {
+  const { departments } = await publicFacets();
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-10">
+      <h1 className="text-3xl font-bold text-navy-900">Department-wise Publications</h1>
+      <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {departments.length === 0 && <p className="text-muted">No departments yet.</p>}
+        {departments.map((d) => (
+          <Link key={d.v} href={`/departments/${encodeURIComponent(d.v)}`} className="rounded-lg border border-line p-5 hover:border-navy-700">
+            <p className="font-serif text-xl font-semibold text-navy-900">{d.v}</p>
+            <p className="mt-1 text-sm text-muted">{d.n} publication{d.n === 1 ? "" : "s"}</p>
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
