@@ -1,0 +1,33 @@
+# Render Blueprint: one web service built from the Dockerfile (Node + Python Excel engine).
+# Database: your Supabase project (set DATABASE_URL to its Session pooler URI).
+services:
+  - type: web
+    name: research-publication-portal
+    runtime: docker
+    plan: starter            # "free" also works but sleeps after 15 min idle (slow first visit)
+    region: singapore
+    healthCheckPath: /robots.txt
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false          # Supabase > Connect > Session pooler URI
+      - key: DATABASE_SSL
+        value: require
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: SITE_URL
+        sync: false          # e.g. https://research-publication-portal.onrender.com (no trailing slash)
+      - key: GOOGLE_SITE_VERIFICATION
+        sync: false
+      - key: SITE_NAME
+        value: Research Publications Portal
+      - key: JOURNAL_NAME
+        value: THE INTERNATIONAL JOURNAL OF ANALYTICAL AND EXPERIMENTAL MODAL ANALYSIS
+      - key: JOURNAL_SHORT_NAME
+        value: IJAEMA
+      - key: JOURNAL_ISSN
+        value: 0886-9367
+      - key: INSTITUTION_NAME
+        sync: false
+      - key: CONTACT_EMAIL
+        sync: false
