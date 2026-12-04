@@ -375,11 +375,18 @@ await test("Individual export", "ECE_III_Year_Formatted_Updated.xlsx keeps origi
   fs.writeFileSync(f, Buffer.from(await r.arrayBuffer()));
   const res = py(`
 import openpyxl,json,sys
-o=openpyxl.load_workbook(sys.argv[1]).active; n=openpyxl.load_workbook(sys.argv[2]).active
+o=openpyxl.load_workbook(sys.argv[1]).active; wb=openpyxl.load_workbook(sys.argv[2]); n=wb["ECE Projects"]
+s=wb.worksheets[0]
+summ={"names":wb.sheetnames,"hdr":[c.value for c in s[1]],"rows":[[c.value for c in r] for r in s.iter_rows(min_row=2)]}
 same=all(o.cell(r,c).value==n.cell(r,c).value for r in range(1,o.max_row+1) for c in range(1,o.max_column+1))
 hdr=[n.cell(3,c).value for c in range(1,n.max_column+1)]
 rows=[[n.cell(r,c).value for c in range(o.max_column+1,n.max_column+1)] for r in range(4,n.max_row+1)]
-print(json.dumps({"same":same,"title":n.title,"hdr":hdr[-5:],"rows":rows,"link":n.cell(4,16).hyperlink.target}))`, path.join(FIX, FILES[0]), f);
+print(json.dumps({"same":same,"title":n.title,"hdr":hdr[-5:],"rows":rows,"link":n.cell(4,16).hyperlink.target,"summ":summ}))`, path.join(FIX, FILES[0]), f);
+  assert(res.summ.names.join() === "Updated Links,ECE Projects", `sheets ${res.summ.names}`);
+  assert(res.summ.hdr.join() === "Journal Name,Title,Author Names,Abstract,Paper Link,DOI Link", `summary header ${res.summ.hdr}`);
+  assert(res.summ.rows.length === 4 && res.summ.rows.every((r) => r[4] && r[4].startsWith("/papers/")), JSON.stringify(res.summ.rows));
+  assert(res.summ.rows[0][2] === "Asha Verma, Bharat Rao", "author names in order");
+  assert(res.summ.rows[2][5] === "https://doi.org/10.99999/test.ece.003", "DOI link in summary");
   assert(res.same && res.title === "ECE Projects", "original content changed");
   assert(res.hdr.join() === "Article_ID,Original_Paper_Link,DOI_Link,New_Paper_Link,Publication_Status", res.hdr.join());
   assert(res.link.endsWith("ece-001.pdf"), "Paper_Link hyperlink preserved");
@@ -389,8 +396,11 @@ print(json.dumps({"same":same,"title":n.title,"hdr":hdr[-5:],"rows":rows,"link":
 });
 await test("Individual export", "CSV and legacy XLS sources export; failed CIVIL row explains why", async () => {
   const e = await http(`/api/admin/uploads/${ids[FILES[2]]}/export`);
-  const csv = await e.text();
-  assert(/_Updated\.csv/.test(e.headers.get("content-disposition")) && csv.includes("New_Paper_Link"), "csv export");
+  const ef = path.join(OUT, "EEE_Updated.xlsx");
+  fs.writeFileSync(ef, Buffer.from(await e.arrayBuffer()));
+  assert(/EEE_III_Year_Formatted_Updated\.xlsx/.test(e.headers.get("content-disposition")), "csv source -> xlsx export");
+  const eres = py(`import openpyxl,json,sys; wb=openpyxl.load_workbook(sys.argv[1]); print(json.dumps([wb.sheetnames,[c.value for c in wb["Original Data"][1]]]))`, ef);
+  assert(eres[0].join() === "Updated Links,Original Data" && eres[1].includes("Publication_Link") && eres[1].includes("New_Paper_Link"), JSON.stringify(eres));
   const m = await http(`/api/admin/uploads/${ids[FILES[3]]}/export`);
   assert(m.status === 200 && /MECH_III_Year_Formatted_Updated\.xlsx/.test(m.headers.get("content-disposition")), "xls -> xlsx export");
   const c = await http(`/api/admin/uploads/${ids[FILES[4]]}/export`);
@@ -398,7 +408,7 @@ await test("Individual export", "CSV and legacy XLS sources export; failed CIVIL
   fs.writeFileSync(cf, Buffer.from(await c.arrayBuffer()));
   const res = py(`
 import openpyxl,json,sys
-n=openpyxl.load_workbook(sys.argv[1]).active
+n=openpyxl.load_workbook(sys.argv[1])["Sheet1"]
 print(json.dumps([n.cell(r,n.max_column).value for r in range(2,n.max_row+1)]))`, cf);
   assert(res[1].startsWith("Not imported: Missing paper title"), JSON.stringify(res));
 });
@@ -407,7 +417,7 @@ await test("Individual export", "All updated files downloadable as one zip", asy
   const f = path.join(OUT, "Updated_Excel_Files.zip");
   fs.writeFileSync(f, Buffer.from(await r.arrayBuffer()));
   const names = py(`import zipfile,json,sys; print(json.dumps(zipfile.ZipFile(sys.argv[1]).namelist()))`, f);
-  assert(names.includes("ECE_III_Year_Formatted_Updated.xlsx") && names.includes("EEE_III_Year_Formatted_Updated.csv") && names.includes("ECE_III_Year_Formatted_Updated (2).xlsx"), names.join());
+  assert(names.includes("ECE_III_Year_Formatted_Updated.xlsx") && names.includes("EEE_III_Year_Formatted_Updated.xlsx") && names.includes("ECE_III_Year_Formatted_Updated (2).xlsx"), names.join());
   return names.join(", ");
 });
 await test("Consolidated export", "All_Research_Publications.xlsx and CSV contain every unique publication with sources", async () => {
@@ -422,7 +432,8 @@ hdr=[c.value for c in ws[1]]
 rows=[[c.value for c in r] for r in ws.iter_rows(min_row=2)]
 print(json.dumps({"hdr":hdr,"n":len(rows),"src":[r[hdr.index("Source Excel Files")] for r in rows],"text":json.dumps(rows)}))`, f);
   assert(res.n === stats.unique_publications, `${res.n} rows vs ${stats.unique_publications}`);
-  for (const col of ["Article ID", "Paper Title", "Authors", "Department", "Academic Year", "Journal", "Volume", "Issue", "Publication Year", "Abstract", "DOI", "Original PDF URL", "New Article Landing Page URL", "Publication Status", "Source Excel Files"])
+  assert(res.hdr.slice(0, 6).join() === "Journal Name,Title,Author Names,Abstract,Paper Link,DOI Link", `first columns ${res.hdr.slice(0, 6)}`);
+  for (const col of ["Article ID", "Department", "Academic Year", "Volume", "Issue", "Publication Year", "DOI", "Original PDF URL", "Publication Status", "Source Excel Files"])
     assert(res.hdr.includes(col), `missing column ${col}`);
   assert(res.src.some((s) => s && s.includes(FILES[0]) && s.includes(FILES[1])), "merged publication lists both source files");
   for (const re of PRIVATE) assert(!re.test(res.text), "private data in consolidated export");

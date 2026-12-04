@@ -8,6 +8,23 @@ import { authorNames } from "./utils";
 
 export const UPDATED_COLUMNS = ["Article_ID", "Original_Paper_Link", "DOI_Link", "New_Paper_Link", "Publication_Status"];
 
+/** Layout of the first sheet of every updated file and of the consolidated export. */
+export const SUMMARY_COLUMNS = ["Journal Name", "Title", "Author Names", "Abstract", "Paper Link", "DOI Link"];
+const SUMMARY_LINK_COLUMNS = ["Paper Link", "DOI Link"];
+
+/** One summary row per publication: Paper Link = the new article page (once published), DOI Link = DOI/Zenodo record. */
+function summaryRow(p: { journal_name: string | null; title: string; authors: any; abstract: string | null; landing_page_path: string | null; publication_status: string | null; doi: string | null; doi_url: string | null }) {
+  const published = p.publication_status === "published" && p.landing_page_path;
+  return [
+    p.journal_name || "",
+    p.title,
+    authorNames(p.authors).join(", "),
+    p.abstract || "",
+    published ? absoluteUrl(p.landing_page_path) : "",
+    p.doi_url || (p.doi ? `https://doi.org/${p.doi}` : ""),
+  ];
+}
+
 function statusLabel(matchType: string, pubStatus: string | null, errors: string[]) {
   if (matchType === "failed") return `Not imported: ${errors.join("; ")}`;
   if (matchType === "pending_review") return "Duplicate - under review";
@@ -23,7 +40,8 @@ export async function batchMappingRows(batchId: string) {
   return q(
     `SELECT sr.sheet_name, sr.row_number, sr.original_paper_link, sr.match_type, sr.validation_errors, sr.validation_warnings,
        sr.mapped_data->>'title' AS row_title,
-       c.article_id, c.title, c.doi, c.doi_url, c.publication_status, c.landing_page_path
+       c.article_id, c.title, c.doi, c.doi_url, c.publication_status, c.landing_page_path,
+       c.journal_name, c.authors, c.abstract, c.original_pdf_url
      FROM source_records sr
      LEFT JOIN publications p ON p.id = sr.publication_id
      LEFT JOIN LATERAL (
@@ -66,12 +84,21 @@ async function buildUpdatedRequest(batchId: string, dir: string) {
     sheets[r.sheet_name].rows[String(r.row_number)] = exportValues(r) as any;
   }
   for (const k of Object.keys(sheets)) if (Object.keys(sheets[k].rows).length === 0) delete sheets[k];
+  // Summary sheet: each publication of this file once, in file order
+  const seen = new Set<string>();
+  const summaryRows: (string | null)[][] = [];
+  for (const r of rows) {
+    if (!r.article_id || seen.has(r.article_id)) continue;
+    seen.add(r.article_id);
+    summaryRows.push(summaryRow(r));
+  }
+  const summary = { sheetName: "Updated Links", columns: SUMMARY_COLUMNS, rows: summaryRows, linkColumns: SUMMARY_LINK_COLUMNS };
   const src = await writeTemp(dir, b.file_ext, b.file_data);
-  const outExt = b.file_ext === "csv" ? "csv" : "xlsx";
+  const outExt = "xlsx";
   const base = b.original_file_name.replace(/\.[^.]+$/, "");
   const outName = `${base}_Updated.${outExt}`;
   const out = path.join(dir, `${crypto.randomUUID()}.${outExt}`);
-  return { req: { path: src, ext: b.file_ext, out, sheets, columns: UPDATED_COLUMNS }, outName, outExt };
+  return { req: { path: src, ext: b.file_ext, out, sheets, columns: UPDATED_COLUMNS, summary }, outName, outExt };
 }
 
 export async function exportUpdatedFile(batchId: string) {
@@ -108,9 +135,9 @@ export async function exportAllUpdatedZip() {
 // ------------------------------------------------------------------ consolidated
 
 const CONSOLIDATED_COLUMNS = [
-  "Article ID", "Paper Title", "Authors", "Department", "Academic Year", "Guide", "Journal", "ISSN", "Volume", "Issue",
-  "Publication Month", "Publication Year", "Pages", "Abstract", "Keywords", "DOI", "DOI Link", "Original PDF URL",
-  "New Article Landing Page URL", "Publication Status", "Source Excel Files",
+  ...SUMMARY_COLUMNS,
+  "Article ID", "Department", "Academic Year", "Guide", "ISSN", "Volume", "Issue", "Publication Month", "Publication Year",
+  "Pages", "Keywords", "DOI", "Original PDF URL", "Publication Status", "Source Excel Files",
 ];
 
 export async function consolidatedRows(scope: "published" | "all") {
@@ -122,10 +149,9 @@ export async function consolidatedRows(scope: "published" | "all") {
      ORDER BY p.article_id`
   );
   return rows.map((p: any) => [
-    p.article_id, p.title, authorNames(p.authors).join("; "), p.department, p.academic_year, p.guide_name, p.journal_name,
-    p.journal_issn, p.volume, p.issue, p.publication_month, p.publication_year, p.page_range, p.abstract,
-    (p.keywords || []).join("; "), p.doi, p.doi_url || (p.doi ? `https://doi.org/${p.doi}` : null), p.original_pdf_url,
-    p.landing_page_path ? absoluteUrl(p.landing_page_path) : null, p.publication_status, p.sources,
+    ...summaryRow(p),
+    p.article_id, p.department, p.academic_year, p.guide_name, p.journal_issn, p.volume, p.issue, p.publication_month,
+    p.publication_year, p.page_range, (p.keywords || []).join("; "), p.doi, p.original_pdf_url, p.publication_status, p.sources,
   ]);
 }
 
@@ -135,7 +161,7 @@ export async function exportConsolidatedXlsx(scope: "published" | "all") {
     const out = path.join(dir, "all.xlsx");
     await runEngine("export_consolidated", {
       out, sheetName: "All Publications", columns: CONSOLIDATED_COLUMNS, rows,
-      linkColumns: ["DOI Link", "Original PDF URL", "New Article Landing Page URL"],
+      linkColumns: ["Paper Link", "DOI Link", "Original PDF URL"],
     });
     return await fs.readFile(out);
   });

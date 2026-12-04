@@ -22,7 +22,7 @@ export default async function Page() {
         <Card>
           <CardHeader>
             <CardTitle>Option A · Individual updated Excel files</CardTitle>
-            <p className="mt-1 text-xs text-muted">Each file keeps its original worksheets, rows and columns (Paper_Link untouched) and gains Article_ID, Original_Paper_Link, DOI_Link, New_Paper_Link and Publication_Status.</p>
+            <p className="mt-1 text-xs text-muted">The first sheet lists Journal Name, Title, Author Names, Abstract, Paper Link and DOI Link. The original worksheets follow unchanged (Paper_Link untouched), each gaining Article_ID, Original_Paper_Link, DOI_Link, New_Paper_Link and Publication_Status.</p>
           </CardHeader>
           <CardContent><Button asChild><a href="/api/admin/export/updated-all">Download all updated files (.zip)</a></Button></CardContent>
           <Table>
@@ -34,7 +34,7 @@ export default async function Page() {
                   <Td className="font-medium">{r.original_file_name}</Td>
                   <Td className="whitespace-nowrap text-xs">{formatDate(r.upload_date)}</Td>
                   <Td><StatusBadge status={r.import_status} /></Td>
-                  <Td><a className="text-sm text-navy-800 hover:underline" href={`/api/admin/uploads/${r.id}/export`}>{r.original_file_name.replace(/\.[^.]+$/, "")}_Updated.{r.file_ext === "csv" ? "csv" : "xlsx"}</a></Td>
+                  <Td><a className="text-sm text-navy-800 hover:underline" href={`/api/admin/uploads/${r.id}/export`}>{r.original_file_name.replace(/\.[^.]+$/, "")}_Updated.xlsx</a></Td>
                 </tr>
               ))}
             </tbody>

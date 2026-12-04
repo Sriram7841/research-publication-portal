@@ -300,15 +300,54 @@ def _as_text(cell, v):
         cell.data_type = "s"
 
 
+def _add_summary_sheet(wb, summary):
+    """Insert the publication summary (Journal Name, Title, Author Names, Abstract,
+    Paper Link, DOI Link) as the FIRST sheet. Original sheets follow unchanged."""
+    if not summary:
+        return
+    name = summary.get("sheetName", "Updated Links")[:31]
+    while name in wb.sheetnames:
+        name = (name[:28] + " 2")[:31]
+    ws = wb.create_sheet(name, 0)
+    columns = summary["columns"]
+    link_cols = set(summary.get("linkColumns", []))
+    ws.append(columns)
+    for c in range(1, len(columns) + 1):
+        cell = ws.cell(row=1, column=c)
+        cell.fill = HEADER_FILL
+        cell.font = HEADER_FONT
+        cell.alignment = Alignment(vertical="center")
+    for row in summary["rows"]:
+        ws.append([("" if v is None else v) for v in row])
+        r = ws.max_row
+        for i, v in enumerate(row):
+            cell = ws.cell(row=r, column=i + 1)
+            _as_text(cell, v)
+            cell.alignment = Alignment(vertical="top", wrap_text=True)
+            if columns[i] in link_cols and isinstance(v, str) and URL_RE.match(v):
+                cell.hyperlink = v
+                cell.font = Font(color="1F3A68", underline="single")
+    widths = {"Journal Name": 34, "Title": 50, "Author Names": 36, "Abstract": 70, "Paper Link": 45, "DOI Link": 40}
+    for i, col in enumerate(columns, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = widths.get(col, 24)
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
+    wb.active = 0
+    for other in wb.worksheets[1:]:
+        other.sheet_view.tabSelected = False
+
+
 def cmd_export_updated(req):
     ext, path, out, columns = req["ext"], req["path"], req["out"], req["columns"]
     sheets = req["sheets"]
+    summary = req.get("summary")
     if ext == "xlsx":
         guard_zip(path)
         wb = openpyxl.load_workbook(path)  # keeps formulas, styles, all sheets
         for ws in wb.worksheets:
             if ws.title in sheets:
                 _apply_updates_ws(ws, sheets[ws.title], columns)
+        _add_summary_sheet(wb, summary)
         wb.save(out)
     elif ext == "xls":
         import pandas as pd
@@ -321,6 +360,7 @@ def cmd_export_updated(req):
                 ws.append(row)
             if str(name) in sheets:
                 _apply_updates_ws(ws, sheets[str(name)], columns)
+        _add_summary_sheet(wb, summary)
         wb.save(out)
     elif ext == "csv":
         grid, dialect = read_csv_grid(path)
@@ -342,9 +382,21 @@ def cmd_export_updated(req):
                     v = values.get(name)
                     row[existing[name]] = "" if v is None else str(v)
                 grid[ri] = row
-        with open(out, "w", newline="", encoding="utf-8-sig") as fh:
-            w = csv.writer(fh)
-            w.writerows(grid)
+        if summary:
+            # CSV source: deliver a workbook = summary sheet + the original data (with added columns)
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "Original Data"
+            for row in grid:
+                ws.append(row)
+                for i, v in enumerate(row):
+                    _as_text(ws.cell(row=ws.max_row, column=i + 1), v)
+            _add_summary_sheet(wb, summary)
+            wb.save(out)
+        else:
+            with open(out, "w", newline="", encoding="utf-8-sig") as fh:
+                w = csv.writer(fh)
+                w.writerows(grid)
     else:
         raise ValueError(f"Unsupported file type: {ext}")
     return {"ok": True, "out": out}
@@ -385,7 +437,7 @@ def cmd_export_consolidated(req):
                     cell = ws.cell(row=r, column=i + 1)
                     cell.hyperlink = v
                     cell.font = Font(color="1F3A68", underline="single")
-    widths = {"Paper Title": 60, "Authors": 40, "Abstract": 60}
+    widths = {"Journal Name": 34, "Title": 50, "Author Names": 36, "Abstract": 60, "Paper Link": 45, "DOI Link": 40}
     for i, name in enumerate(columns, start=1):
         ws.column_dimensions[get_column_letter(i)].width = widths.get(name, 22)
     ws.freeze_panes = "B2"
